@@ -9,7 +9,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Pré-matrícula</title>
 <!--
-  CONTROLE DE PRÉ-MATRÍCULA: TELA DE ATENDIMENTO - versão 9 (com a planilha na versão 11 ou 12: para publicar, presença, balcão e histórico da chamada;
+  CONTROLE DE PRÉ-MATRÍCULA: TELA DE ATENDIMENTO - versão 10 (com a planilha na versão 13: chamada pública, ficha numerada, limite de vagas em oferta e
+  trava "Chamada liberada"; com a planilha na versão 11 ou 12: para publicar, presença, balcão e histórico da chamada;
   na versão 9, as tiras do checklist podem sair só dos aprovados ou só de quem ficou com vaga pela chamada dos classificáveis;
   para o controle_base.gs versão 4 ou mais nova;
   a impressão das tiras do checklist só aparece com a planilha na versão 8, e a chamada dos classificáveis, na versão 10)
@@ -512,6 +513,30 @@
   @media (max-width: 899px) { .bl-corpo { grid-template-columns: minmax(0, 1fr); padding: 10px; } }
   .ch-achados .ch-chamados li { grid-template-columns: minmax(0, 1fr) auto; }
   .ch-nomes li > .botao { white-space: nowrap; }
+  /* ---------- chamada pública */
+  .ch-entregue { margin: 0; padding: 10px 14px; background: var(--verde-fundo); border-bottom: 1px solid var(--linha); font-size: 17px; }
+  .ch-entregue b { font-size: 24px; color: var(--verde); }
+  .pb-quadro thead th:first-child, .pb-quadro tbody th { width: 74%; }
+  .ch-avisos p.ch-trava { background: var(--vermelho-fundo); }
+  .ch-avisos p.ch-trava b { color: var(--vermelho); }
+  .ch-entregue.a-caminho { background: var(--ocre-fundo); }
+  .ch-entregue small { font-size: 13px; color: var(--suave); }
+  /* o número da ficha de papel, em destaque */
+  .selo-ficha { display: inline-flex; align-items: baseline; gap: 6px; flex: none; padding: 3px 12px 4px; border: 2px solid var(--verde); border-radius: 6px; background: var(--verde-fundo); color: var(--verde);
+    font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; line-height: 1; }
+  .selo-ficha b { font-size: 26px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  .selo-ficha.pequeno { padding: 1px 7px 2px; border-width: 1.5px; font-size: 11px; gap: 4px; vertical-align: 1px; }
+  .selo-ficha.pequeno b { font-size: 16px; }
+  .selo-ficha.cancelada { border-color: var(--linha-forte); background: transparent; color: var(--suave); text-decoration: line-through; }
+  .cab-selos { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; }
+  .pessoa .pos.pos-ficha { color: var(--verde); font-size: 19px; font-weight: 700; line-height: 1; text-align: center; }
+  .pessoa .pos.pos-ficha small { display: block; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+  .pergunta-fundo { position: fixed; inset: 0; z-index: 90; background: rgba(23, 35, 28, .5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .pergunta { background: var(--papel); border-radius: 8px; padding: 18px 20px; max-width: 480px; width: 100%; box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+  .pergunta h3 { margin: 0 0 8px; font-size: 18px; }
+  .pergunta p { margin: 0 0 14px; }
+  .pergunta-botoes { display: flex; flex-direction: column; gap: 8px; }
+  .pergunta-botoes .botao { width: 100%; text-align: left; white-space: normal; }
 </style>
 </head>
 <body>
@@ -530,6 +555,7 @@
     <button type="button" data-acao="imprimir" id="menu-imprimir" hidden>Imprimir…</button>
     <button type="button" data-acao="balanco" id="menu-balanco" hidden>Balanço de vagas</button>
     <button type="button" data-acao="chamada" id="menu-chamada" hidden>Chamada dos classificáveis</button>
+    <button type="button" data-acao="publica" id="menu-publica" hidden>Chamada pública</button>
     <button type="button" data-acao="balcao" id="menu-balcao" hidden>Balcão (painel)</button>
     <button type="button" data-acao="publicar" id="menu-publicar" hidden>Para publicar: quadro e listas</button>
     <button type="button" data-acao="trocar">Trocar nome ou código</button>
@@ -760,6 +786,7 @@ const Regra = (function () {
   const GERAL = 'AC';              // a lista geral é a da ampla concorrência
   const SEM = 'SA';                // vagas sem aprovado no resultado (vagas do curso menos aprovados)
   const MAIS1 = '+1';              // vaga a mais numa cota, por troca manual: não tira vaga de nenhuma origem
+  const PUBLICA = 'CP';            // vaga ocupada na chamada pública: não tem cota de origem e conta só no total do curso
   /** Ordem em que as vagas de cota são chamadas, depois das de ampla (art. 20 da PN 21/2012; a mesma do ano passado). */
   const ORDEM = ['LI_EP', 'LI_PCD', 'LI_Q', 'LI_PPI', 'LB_EP', 'LB_PCD', 'LB_Q', 'LB_PPI'];
   /** Para onde vai a vaga que sobra em cada cota, nesta ordem; por último, a lista geral (Manual Sisu 2026, Anexo II). */
@@ -786,12 +813,13 @@ const Regra = (function () {
     return pos;
   }
   function nomeDaVaga(cota) { return cota === GERAL ? 'ampla' : cota; }
-  function nomeDaLista(lista) { return lista === GERAL ? 'lista geral' : 'lista de ' + lista; }
+  function nomeDaLista(lista) { return lista === GERAL ? 'lista geral' : (lista === PUBLICA ? 'lista da chamada pública' : 'lista de ' + lista); }
   /** "vaga de LI_EP, remanejada de LI_PPI"; "vaga de ampla, +1 por troca manual". Igual ao texto do Registro da planilha. */
   function textoDaVaga(cota, origem) {
     const base = 'vaga de ' + nomeDaVaga(cota);
     if (!origem || origem === cota) return base;
     if (origem === MAIS1) return base + ', +1 por troca manual';
+    if (origem === PUBLICA) return base + ', pela chamada pública';
     if (origem === SEM) return base + ', das vagas sem aprovado no resultado';
     return base + ', remanejada de ' + origem;
   }
@@ -844,11 +872,12 @@ const Regra = (function () {
     let comVaga = 0, totalMais1 = 0;
     pessoas.forEach(function (p) {
       if (como(p) !== 'vaga') return;
+      if (p.o === PUBLICA) return;                           // vaga da chamada pública: já vem contada em entrada.publica
       comVaga++;
       if (p.o && p.o !== MAIS1 && p.o in usadas) usadas[p.o]++;
       else { totalMais1++; mais1[p.cota] = (mais1[p.cota] || 0) + 1; }
     });
-    const ocupadas = (Number(entrada.seguram) || 0) + comVaga;
+    const ocupadas = (Number(entrada.seguram) || 0) + comVaga + (Number(entrada.publica) || 0);
     const capacidade = Math.max(0, (Number(entrada.vagas) || 0) - ocupadas);
 
     // vagas livres de cada origem, na ordem da chamada; as que passam do total do curso ficam sem oferta
@@ -894,7 +923,7 @@ const Regra = (function () {
     return vaga.caminho.map(function (c) { return c.lista + ': ' + (c.motivo || 'na vez'); }).join('; ');
   }
 
-  return { GERAL: GERAL, SEM: SEM, MAIS1: MAIS1, ORDEM: ORDEM, CADEIA: CADEIA, LISTAS: LISTAS, ORIGENS: ORIGENS, posicoes: posicoes,
+  return { GERAL: GERAL, SEM: SEM, MAIS1: MAIS1, PUBLICA: PUBLICA, ORDEM: ORDEM, CADEIA: CADEIA, LISTAS: LISTAS, ORIGENS: ORIGENS, posicoes: posicoes,
     nomeDaVaga: nomeDaVaga, nomeDaLista: nomeDaLista, textoDaVaga: textoDaVaga, motivoDaLista: motivoDaLista, calcular: calcular, caminhoEmTexto: caminhoEmTexto };
 })();
 /*REGRA-FIM*/
@@ -907,7 +936,7 @@ const ATRASO_CLIQUE = 350;        // junta cliques seguidos na mesma pessoa numa
 const ATRASO_TEXTO = 1500;        // espera a pessoa parar de digitar
 const LIMITE = 30000;             // desiste de um pedido sem resposta
 const GUARDADO = 'prematricula:aparelho';
-const VERSAO_DA_TELA = 9;
+const VERSAO_DA_TELA = 10;
 const ROTULO_COTA = {
   AC: 'ampla concorrência',
   LB_PPI: 'baixa renda, pretos, pardos e indígenas', LB_Q: 'baixa renda, quilombolas', LB_PCD: 'baixa renda, pessoas com deficiência', LB_EP: 'baixa renda, escola pública',
@@ -923,7 +952,7 @@ const estado = {
   gravando: false, falha: '', tentativas: 0, pausaAte: 0,
   consultando: false, semResposta: 0, recado: '',
   bloqueado: false,               // tela de entrada aberta por código recusado
-  curso: '', situacao: '', fora: false, busca: '',
+  curso: '', situacao: '', fora: false, pub: false, busca: '',
   aberto: '', painelMotivo: false
 };
 let temporizadorFila = 0, temporizadorConsulta = 0, desenhoPendente = false;
@@ -1234,6 +1263,7 @@ function desenharTopo() {
   const partes = [];
   if (cfg && cfg.edital) partes.push('Edital ' + cfg.edital);
   if (cfg && cfg.campus) partes.push('campus ' + cfg.campus);
+  if (cfg && cfg.modalidade) partes.push(minuscula(cfg.modalidade));      // "técnico subsequente", "técnico integrado": diz de que processo é a planilha
   $('subtitulo').textContent = partes.join(', ');
   const rede = $('rede');
   let classe = '', texto = '';
@@ -1253,6 +1283,7 @@ function desenharTopo() {
   $('menu-balanco').hidden = $('menu-imprimir').hidden;                    // o balanço abre no mesmo painel da impressão
   $('menu-publicar').hidden = $('menu-imprimir').hidden;
   $('menu-balcao').hidden = !temDia();
+  $('menu-publica').hidden = !temPublica();                               // pede a planilha na versão 13, com as colunas da chamada pública
   $('menu-chamada').hidden = !(cfg && Number(cfg.versao) >= 10);          // a chamada dos classificáveis usa o que a planilha guarda desde a versão 10
   $('botao-chamada').hidden = !temChamada() || quem.hidden;               // atalho na barra do topo (só em tela larga)
 
@@ -1303,14 +1334,22 @@ function desenharLista() {
     const n = base.filter(function (v) { return v.situacao === s; }).length;
     const ativo = !estado.fora && estado.situacao === s;
     return el('button', { class: 'conta ' + Logica.classeDaSituacao(s), type: 'button', 'aria-pressed': ativo ? 'true' : 'false',
-      onclick: function () { estado.fora = false; estado.situacao = ativo ? '' : s; desenhar(); } }, s, el('b', { text: String(n) }));
+      onclick: function () { estado.fora = false; estado.pub = false; estado.situacao = ativo ? '' : s; desenhar(); } }, s, el('b', { text: String(n) }));
   });
   const foraDoCurso = fora.filter(doCurso);
   if (foraDoCurso.length) {
     contadores.push(el('button', { class: 'conta fora', type: 'button', 'aria-pressed': estado.fora ? 'true' : 'false', title: 'Classificáveis e quem saiu da lista de aprovados',
-      onclick: function () { estado.fora = !estado.fora; estado.situacao = ''; desenhar(); } }, rotuloDeFora(fora), el('b', { text: String(foraDoCurso.length) })));
+      onclick: function () { estado.fora = !estado.fora; estado.pub = false; estado.situacao = ''; desenhar(); } }, rotuloDeFora(fora), el('b', { text: String(foraDoCurso.length) })));
   } else if (estado.fora) {
     estado.fora = false;
+  }
+  // quem ficou com vaga pela chamada pública: filtro tracejado, porque essas pessoas também estão contadas nas situações
+  const daPub = temPublica() ? base.filter(daPublica) : [];
+  if (daPub.length) {
+    contadores.push(el('button', { class: 'conta fora publica', type: 'button', id: 'conta-publica', 'aria-pressed': estado.pub ? 'true' : 'false', title: 'Quem ficou com vaga pela chamada pública. Essas pessoas também estão contadas nas situações.',
+      onclick: function () { estado.pub = !estado.pub; estado.fora = false; estado.situacao = ''; desenhar(); } }, 'Chamada pública', el('b', { text: String(daPub.length) })));
+  } else if (estado.pub) {
+    estado.pub = false;
   }
   trocarFilhos($('contadores'), contadores);
 
@@ -1324,16 +1363,18 @@ function desenharLista() {
     });
   } else if (estado.fora) {
     mostrar = foraDoCurso;
+  } else if (estado.pub) {
+    mostrar = daPub;
   } else {
     mostrar = base.filter(function (v) { return !estado.situacao || v.situacao === estado.situacao; });
   }
   const ordemCota = function (q) { const i = cfg.cotas.indexOf(q); return i < 0 ? 99 : i; };
-  const ehAprovado = function (v) { return v.lista === cfg.aprovado; };
+  const ehAprovado = function (v) { return v.lista === cfg.aprovado && !daPublica(v); };       // quem entrou pela chamada pública fica no grupo dela, mesmo tendo sido aprovado
   const blocoDe = function (v) { return ehAprovado(v) ? 0 : (daChamada(v) ? 1 : 2); };          // aprovados, confirmados na chamada, demais
-  const grupoDe = function (x) { return ehAprovado(x) ? 'cota:' + x.cota : (daChamada(x) ? 'chamada' : 'fora:' + x.lista); };
+  const grupoDe = function (x) { return ehAprovado(x) ? 'cota:' + x.cota : (daPublica(x) ? 'publica' : (daChamada(x) ? 'chamada' : 'fora:' + x.lista)); };
   mostrar.sort(function (a, b) {
     return (cursos.indexOf(a.curso) - cursos.indexOf(b.curso)) ||
-      (blocoDe(a) - blocoDe(b)) ||
+      (blocoDe(a) - blocoDe(b)) || ((daPublica(a) ? 1 : 0) - (daPublica(b) ? 1 : 0)) ||
       (ehAprovado(a) ? (ordemCota(a.cota) - ordemCota(b.cota)) || ((Number(a.clas) || 9999) - (Number(b.clas) || 9999)) :
         (daChamada(a) ? a.ch.t - b.ch.t : posicaoAC(a.outras) - posicaoAC(b.outras))) ||
       a.nome.localeCompare(b.nome, 'pt-BR');
@@ -1352,11 +1393,11 @@ function desenharLista() {
       grupoAtual = grupo;
       const quantos = mostrar.filter(function (x) { return x.curso === v.curso && grupoDe(x) === grupo; }).length;
       const rotulo = ehAprovado(v) ? (v.cota === 'AC' ? 'Ampla concorrência (AC)' : v.cota + ': ' + (ROTULO_COTA[v.cota] || 'reserva de vaga')) :
-        (daChamada(v) ? 'Chamada dos classificáveis: com vaga' : (v.lista || 'Sem lista') + ': não está entre os aprovados');
+        (daPublica(v) ? 'Chamada pública: com vaga' : (daChamada(v) ? 'Chamada dos classificáveis: com vaga' : (v.lista || 'Sem lista') + ': não está entre os aprovados'));
       itens.push(el('h3', { class: 'grupo-cota', text: rotulo + ' (' + quantos + ')' }));
     }
     const meta = ['Inscrição ' + v.insc];
-    if (daChamada(v)) meta.push(Regra.textoDaVaga(v.cota, v.ch.o));
+    if (daChamada(v)) { meta.push(Regra.textoDaVaga(v.cota, v.ch.o)); if (daPublica(v) && v.pb.f) meta.push('ficha ' + v.pb.f); }
     else if (!ehAprovado(v) && v.outras) meta.push(v.outras);
     const marcas = [];
     if (v.ch && v.ch.e === 'A') marcas.push('ausente na chamada');
@@ -1364,7 +1405,8 @@ function desenharLista() {
     if (v.depois) marcas.push('entregar depois');
     itens.push(el('button', { class: 'pessoa', type: 'button', 'data-insc': v.insc, 'data-foco': 'pessoa:' + v.insc, 'aria-current': estado.aberto === v.insc ? 'true' : null,
       onclick: function () { abrir(v.insc); } },
-      el('span', { class: 'pos', text: ehAprovado(v) && v.clas ? v.clas + 'º' : '' }),
+      daPublica(v) && v.pb.f ? el('span', { class: 'pos pos-ficha', title: 'Ficha ' + v.pb.f }, el('small', { text: 'ficha' }), String(v.pb.f)) :
+        el('span', { class: 'pos', text: ehAprovado(v) && v.clas ? v.clas + 'º' : '' }),
       el('span', {}, el('span', { class: 'nome', text: v.nome }),
         el('span', { class: 'meta' }, meta.join(', '), marcas.length ? [', ', el('em', { text: marcas.join(', ') })] : null)),
       ehAprovado(v) || v.situacao ? el('span', { class: 'selo ' + Logica.classeDaSituacao(v.situacao), text: v.situacao || 'Sem situação' }) : el('span', {})));
@@ -1405,7 +1447,8 @@ function desenharFicha() {
   // cabeçalho
   trocarFilhos(pecas.cab,
     el('h2', { text: v.nome }),
-    el('span', { class: 'selo ' + Logica.classeDaSituacao(v.situacao), text: v.situacao || 'Sem situação' }));
+    el('span', { class: 'cab-selos' }, daPublica(v) && v.pb.f ? seloFicha(v.pb.f, tipo === 'fixa' ? 'cancelada' : '') : null,
+      el('span', { class: 'selo ' + Logica.classeDaSituacao(v.situacao), text: v.situacao || 'Sem situação' })));
   trocarFilhos(pecas.dados,
     el('div', {}, el('dt', { text: 'Inscrição' }), el('dd', { text: v.insc })),
     el('div', {}, el('dt', { text: 'Curso' }), el('dd', { text: v.curso })),
@@ -1414,7 +1457,9 @@ function desenharFicha() {
 
   // avisos da ficha
   const alertas = [];
-  if (chamado && aprovado) {
+  if (daPublica(v)) {
+    alertas.push(elPublicaNaFicha(v, tipo));
+  } else if (chamado && aprovado) {
     alertas.push(elVoltaNaFicha(v));
   } else if (chamado) {
     // classificável confirmado na chamada: a ficha diz a vaga, e daqui em diante ele é atendido como um aprovado
@@ -1721,7 +1766,8 @@ function ligarEventos() {
     if (acao === 'link') linkDaEquipe();
     if (acao === 'imprimir') abrirImpressao();
     if (acao === 'balanco') abrirImpressao('balanco');
-    if (acao === 'chamada') abrirChamada();
+    if (acao === 'chamada') { if (temPublica()) { cham.modo = 'class'; cham.troca = null; cham.proximo = ''; } abrirChamada(); }
+    if (acao === 'publica') { cham.modo = 'pub'; cham.troca = null; cham.proximo = ''; abrirChamada(); }
     if (acao === 'publicar') abrirImpressao('publicar');
     if (acao === 'balcao') abrirBalcao();
     if (acao === 'sair') {
@@ -1817,7 +1863,7 @@ function carregarInicio() {
 const MODOS = [['tiras', 'Tiras do checklist'], ['pendencias', 'Lista de pendências'], ['lembretes', 'Lembretes em branco'], ['brancas', 'Tiras em branco'], ['balanco', 'Balanço de vagas'], ['publicar', 'Para publicar']];
 const GRUPOS_DE_TIRAS = [['nova', 'Novas'], ['mudou', 'Mudaram desde a última impressão'], ['igual', 'Já impressas'], ['indeferida', 'Indeferidas (só entram se você marcar)']];
 /** De quem são as tiras: todos, só os aprovados, ou só quem ficou com vaga pela chamada dos classificáveis. */
-const SECOES_DE_TIRAS = [['todos', 'Todos'], ['aprovados', 'Aprovados'], ['chamada', 'Chamada dos classificáveis']];
+const SECOES_DE_TIRAS = [['todos', 'Todos'], ['aprovados', 'Aprovados'], ['chamada', 'Chamada dos classificáveis'], ['publica', 'Chamada pública']];
 const imp = { modo: 'tiras', quem: 'todos', escolhidos: {}, pendencias: false, filtro: '', impressos: null, enviando: false, erro: '', lembretes: 6, brancas: null };
 const impPecas = {};
 
@@ -2058,11 +2104,20 @@ function dadosDoBalanco(cfg) {
   return cfg.cursos.map(function (c) {
     const d = { curso: c.nome, vagas: Number(c.vagas) || 0, anexo: c.anexo || null, aprovados: zeros(), seguram: zeros(), liberadas: zeros(), aguardando: zeros(),
       ociosas: zeros(), lista: zeros(), semCota: 0, naLista: 0, chamados: 0,
-      chUsadas: zeros(), chSaldo: zeros(), chMais1: zeros(), chTotal: 0, chSA: 0, chSemOrigem: 0 };
+      chUsadas: zeros(), chSaldo: zeros(), chMais1: zeros(), chTotal: 0, chSA: 0, chSemOrigem: 0, pub: 0 };
     todos.forEach(function (v) {
       if (v.curso !== c.nome) return;
       const tipo = Logica.tipoSituacao(v.situacao);
       const segura = tipo === 'concluida' || tipo === 'pendencia';
+      if (daPublica(v)) {
+        // vaga da chamada pública: conta só no total do curso; a vaga que o aprovado tinha continua liberada, na cota em que ele foi aprovado
+        if (tipo !== 'fixa') d.pub++;
+        if (v.lista === cfg.aprovado) {
+          const c0 = v.pb.c0 || v.cota;
+          if (c0 in d.aprovados) { d.aprovados[c0]++; d.liberadas[c0]++; } else d.semCota++;
+        }
+        return;
+      }
       if (v.lista === cfg.aprovado) {
         if (!(v.cota in d.aprovados)) { d.semCota++; return; }
         d.aprovados[v.cota]++;
@@ -2094,7 +2149,7 @@ function dadosDoBalanco(cfg) {
     d.semAprovado = Math.max(0, d.vagas - d.totalAprovados);
     d.totalOciosas = soma(d.ociosas);
     cfg.cotas.forEach(function (k) { d.chSaldo[k] = d.ociosas[k] - d.chUsadas[k]; });
-    d.aOfertar = Math.max(0, d.totalOciosas + d.semAprovado - d.chamados - d.chTotal);
+    d.aOfertar = Math.max(0, d.totalOciosas + d.semAprovado - d.chamados - d.chTotal - d.pub);
     d.soma = soma;
     return d;
   });
@@ -2119,6 +2174,7 @@ function folhaDoBalanco(cfg) {
       if (d.chSemOrigem) extras.push(d.chSemOrigem + ' sem origem informada');
       notas.push(el('div', {}, 'Classificáveis com vaga pela chamada: ', el('b', { text: String(d.chTotal) }), extras.length ? ' (' + extras.join('; ') + ')' : ''));
     }
+    if (d.pub) notas.push(el('div', {}, 'Com vaga pela chamada pública (ampla, sem cota de origem): ', el('b', { text: String(d.pub) })));
     if (d.semCota) notas.push(el('div', { text: 'Atenção: ' + d.semCota + (d.semCota === 1 ? ' aprovado está sem cota na planilha e ficou' : ' aprovados estão sem cota na planilha e ficaram') + ' fora do quadro.' }));
     if (d.totalAprovados > d.vagas) notas.push(el('div', { text: 'Atenção: há mais aprovados (' + d.totalAprovados + ') do que vagas (' + d.vagas + '). Confira as vagas do curso na aba Config.' }));
     return el('section', { class: 'bal-curso', 'data-curso': d.curso },
@@ -2143,7 +2199,8 @@ function folhaDoBalanco(cfg) {
     el('div', { class: 'bal-legenda' },
       el('div', { text: 'Vagas ociosas = liberadas + ainda aguardando, na cota em que a pessoa foi aprovada. O remanejamento entre cotas não está aplicado.' }),
       el('div', { text: 'Vagas ociosas no curso = vagas ociosas + vagas sem aprovado no resultado − ' +
-        (dados.some(function (d) { return d.chTotal; }) ? 'classificáveis com vaga (pela chamada, ou já atendidos).' : 'classificáveis já atendidos.') }),
+        (dados.some(function (d) { return d.chTotal; }) ? 'classificáveis com vaga (pela chamada, ou já atendidos).' : 'classificáveis já atendidos.') +
+        (dados.some(function (d) { return d.pub; }) ? ' Quem entrou pela chamada pública também é descontado.' : '') }),
       el('div', { text: 'Classificáveis na lista: quem ainda aguarda em cada lista. Quem está em mais de uma lista conta uma vez no total.' }))
   ];
 }
@@ -2160,7 +2217,7 @@ function paraTiras() {
  * Seção da tira. "chamada": quem ficou com vaga pela chamada dos classificáveis ("Presente"), inclusive o aprovado que
  * voltou pela chamada (ação excepcional) e o classificável atendido direto na planilha; "aprovados": os demais.
  */
-function secaoDaTira(v) { return daChamada(v) || v.lista !== estado.config.aprovado ? 'chamada' : 'aprovados'; }
+function secaoDaTira(v) { return daPublica(v) ? 'publica' : (daChamada(v) || v.lista !== estado.config.aprovado ? 'chamada' : 'aprovados'); }
 /** As tiras da seção escolhida no painel. É delas a lista, a contagem, a prévia e o que vai para o papel. */
 function tirasDaSecao() { return naSecao(paraTiras()); }
 function naSecao(todas) {
@@ -2168,7 +2225,7 @@ function naSecao(todas) {
   return imp.quem === 'todos' ? todas : todas.filter(function (v) { return secaoDaTira(v) === imp.quem; });
 }
 /** O seletor só aparece quando a planilha tem a chamada dos classificáveis, ou quando já há tira de classificável. */
-function temSecoes(todas) { return temChamada() || todas.some(function (v) { return secaoDaTira(v) === 'chamada'; }); }
+function temSecoes(todas) { return temChamada() || todas.some(function (v) { return secaoDaTira(v) !== 'aprovados'; }); }
 /** "nova": nunca impressa; "mudou": os documentos mudaram desde a impressão; "igual": a tira da pasta está em dia. */
 function grupoDaTira(v) {
   if (Logica.tipoSituacao(v.situacao) === 'fixa') return 'indeferida';
@@ -2300,6 +2357,7 @@ function desenharImpressao() {
     impPecas.secao.hidden = !comSecoes;
     trocarFilhos(impPecas.secao, comSecoes ? [el('span', { text: 'Tiras de:' })].concat(SECOES_DE_TIRAS.map(function (s) {
       const n = s[0] === 'todos' ? tudo.length : tudo.filter(function (v) { return secaoDaTira(v) === s[0]; }).length;
+      if (s[0] === 'publica' && !n) return null;          // a seção da chamada pública só aparece quando alguém entrou por ela
       return el('button', { class: 'botao pequeno', type: 'button', 'aria-pressed': imp.quem === s[0] ? 'true' : 'false', 'data-secao': s[0], 'data-foco': 'imp-secao:' + s[0], text: s[1] + ' (' + n + ')',
         onclick: function () {
           if (imp.quem === s[0]) return;
@@ -2327,7 +2385,7 @@ function desenharImpressao() {
           el('span', { class: 'selo ' + Logica.classeDaSituacao(v.situacao), text: v.situacao }));
       })));
     });
-    const vazio = imp.quem === 'chamada' ? 'Ainda não há tira de quem ficou com vaga pela chamada dos classificáveis.' :
+    const vazio = imp.quem === 'publica' ? 'Ainda não há tira de quem ficou com vaga pela chamada pública.' : imp.quem === 'chamada' ? 'Ainda não há tira de quem ficou com vaga pela chamada dos classificáveis.' :
       (imp.quem === 'aprovados' ? 'Ainda não há tira de aprovado para imprimir.' : 'Ainda não há ninguém atendido para imprimir.');
     if (!blocos.length) blocos.push(el('p', { text: todos.length ? 'Ninguém com esse nome ' + (imp.quem === 'todos' ? 'entre os atendidos.' : 'nesta seção.') : vazio }));
     trocarFilhos(impPecas.lista, blocos);
@@ -2351,7 +2409,7 @@ function montarFolhas() {
     conteudo = folhaDoBalanco(cfg);
   } else if (imp.modo === 'publicar') {
     conteudo = folhaParaPublicar(cfg);
-    if (impPecas.avisosPub) trocarFilhos(impPecas.avisosPub, avisosParaPublicar(dadosParaPublicar(cfg)).map(function (a) { return el('p', { text: a }); }));
+    if (impPecas.avisosPub) trocarFilhos(impPecas.avisosPub, (publicarAPublica() ? avisosDaPublica(cfg) : avisosParaPublicar(dadosParaPublicar(cfg))).map(function (a) { return el('p', { text: a }); }));
   } else if (imp.modo === 'lembretes') {
     const d = dadosDoLembrete(cfg), itens = [];
     for (let i = 0; i < imp.lembretes; i++) itens.push(elLembrete(cfg, d));
@@ -2467,10 +2525,16 @@ $('filtro-cota').addEventListener('change', function () { estado.cota = $('filtr
 /*    "Reintegrar" aparecem na hora e são enviados em fila, na ordem; os   */
 /*    demais pedidos (troca, desfazer) travam os botões até a resposta.    */
 /* ====================================================================== */
-const cham = { curso: '', fila: [], enviando: null, falha: '', tentativas: 0, pausaAte: 0, troca: null, desfeitas: [], pecas: null, proximo: '', trancadoAte: 0, busca: '', chave: false, retorno: false };
+const cham = { curso: '', fila: [], enviando: null, falha: '', tentativas: 0, pausaAte: 0, troca: null, desfeitas: [], pecas: null, proximo: '', trancadoAte: 0, busca: '', chave: false, retorno: false, modo: '', ultima: null };
 let temporizadorChamada = 0;
 
 function temChamada() { const cfg = estado.config; return !!(cfg && Number(cfg.versao) >= 10 && cfg.chamada); }
+/** A chamada pública pede a planilha na versão 13, com as colunas dela (item 1 do menu). */
+function temPublica() { const cfg = estado.config; return !!(cfg && cfg.publica && temChamada()); }
+/** Ocupa vaga pela chamada pública. A planilha manda essa pessoa também como presente na chamada (v.ch), com a lista e a origem "CP". */
+function daPublica(v) { return !!(v && v.pb && v.pb.e === 'P'); }
+/** Trava da aba Config ("Chamada liberada"): com "Não", as telas das chamadas ficam só para leitura. Planilha sem o parâmetro: liberada. */
+function chamadaLiberada() { const cfg = estado.config; return !(cfg && cfg.liberada === false); }
 /** Classificável confirmado na chamada (presente): ocupa vaga, a não ser que depois tenha sido indeferido. */
 function daChamada(v) { return !!(v && v.ch && v.ch.e === 'P'); }
 function horaLocal(t) { const d = new Date(t); return doisDigitos(d.getDate()) + '/' + doisDigitos(d.getMonth() + 1) + ' ' + doisDigitos(d.getHours()) + ':' + doisDigitos(d.getMinutes()); }
@@ -2485,7 +2549,26 @@ function comChamada(v) {
   if (!ops.length) return v;
   const a = v.ch || {};
   const ch = { e: a.e || '', l: a.l || '', o: a.o || '', em: a.em || '', t: a.t || 0, por: a.por || '', tr: a.tr || '' };
+  let chVolta = null;                                   // presente da chamada pública desfeito: o registro da chamada de antes
   ops.forEach(function (o) {
+    if (o.acao === 'publica') {                         // chamada pública: tudo aparece na hora; a resposta da planilha substitui o que foi estimado
+      const velho = v.pb || {}, pb = {};
+      Object.keys(velho).forEach(function (k) { pb[k] = velho[k]; });
+      pb.t = o.t; pb.em = horaLocal(o.t); pb.por = estado.nome;
+      if (o.op === 'presente') {                        // vaga de ampla, com a ficha que a planilha deve dar
+        pb.e = 'P'; pb.f = o.ficha; pb.c0 = v.cota || ''; pb.s0 = v.situacao || ''; pb.m0 = v.motivo || '';
+        if (v.ch && v.ch.l !== Regra.PUBLICA) pb.ch0 = v.ch;
+        v.pb = pb; v.cota = 'AC'; v.situacao = estado.config.nomes.aguardando; v.motivo = ''; delete v.bc;
+        ch.e = 'P'; ch.l = Regra.PUBLICA; ch.o = Regra.PUBLICA; ch.t = o.t; ch.em = horaLocal(o.t); ch.por = estado.nome; ch.tr = '';
+        chVolta = null;
+      } else if (o.op === 'desfazer' && velho.e === 'P') {   // volta ao que era antes da chamada pública
+        v.cota = velho.c0 || ''; v.situacao = velho.s0 || ''; v.motivo = velho.m0 || ''; delete v.pb; delete v.bc;
+        chVolta = { ch: velho.ch0 || null };
+      } else if (o.op === 'desfazer' && velho.e === 'R') { pb.e = 'A'; v.pb = pb; }
+      else if (o.op === 'desfazer') { delete v.pb; }
+      else { pb.e = o.op === 'ausente' ? 'A' : (o.op === 'reintegrar' ? 'R' : (pb.e || '')); v.pb = pb; }
+      return;
+    }
     if (o.op === 'presenca') {                          // registro de presença: aparece na hora, como o resto
       if (o.valor) v.pr = { t: o.t, em: horaLocal(o.t), por: estado.nome }; else delete v.pr;
       return;
@@ -2498,7 +2581,8 @@ function comChamada(v) {
     } else if (o.op === 'ausente') { ch.e = 'A'; ch.l = o.lista; ch.o = ''; ch.tr = ''; }
     else if (o.op === 'reintegrar') ch.e = 'R';
   });
-  if (ch.e || a.e !== undefined) v.ch = ch;
+  if (chVolta) { if (chVolta.ch) v.ch = chVolta.ch; else delete v.ch; }
+  else if (ch.e || a.e !== undefined) v.ch = ch;
   v.local = true;
   return v;
 }
@@ -2507,8 +2591,8 @@ function comChamada(v) {
 function pedirChamada(op) {
   op.t = Date.now();
   op.id = op.t.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
-  if (op.acao === 'dia') {
-    /* presença, chave e balcão não entram no "Desfazer última ação" */
+  if (op.acao === 'dia' || op.acao === 'publica') {
+    /* presença, chave, balcão e chamada pública não entram no "Desfazer última ação" */
   } else if (op.op === 'desfazer') {
     for (let k = cham.desfeitas.length - 1; k >= 0; k--) if (cham.desfeitas[k].insc === op.insc) { cham.desfeitas.splice(k, 1); break; }
   } else {
@@ -2535,6 +2619,7 @@ function bombearChamada() {
     if (r.ok) {
       (r.candidatos || []).forEach(function (c) { estado.candidatos[c.insc] = c; estado.gravadoEm[c.insc] = Date.now(); });
       if (Array.isArray(r.soPresentes) && estado.config) estado.config.soPresentes = r.soPresentes;
+      if (Array.isArray(r.canceladas) && r.curso && estado.config) estado.config.cursos.forEach(function (c) { if (c.nome === r.curso) c.canceladas = r.canceladas; });
       cham.falha = ''; cham.tentativas = 0; cham.pausaAte = 0;
       if (op.depois) { try { op.depois(r); } catch (e) { /* o que vem depois não pode travar a fila */ } }
       // balcão: a resposta só traz quem este pedido mudou; busca logo o que os outros atendentes fizeram
@@ -2575,7 +2660,7 @@ function dadosDaChamada(cfg, curso, todos) {
     const aMao = !ch.e && (tipo === 'concluida' || tipo === 'pendencia');
     return { insc: v.insc, pos: Regra.posicoes(v.outras), e: aMao ? 'P' : (ch.e || ''), cota: v.cota, o: ch.o || '', fixa: tipo === 'fixa', presenca: !!v.pr };
   });
-  const entrada = { vagas: bal ? bal.vagas : 0, seguram: bal ? bal.soma(bal.seguram) : 0, ociosas: ociosas, pessoas: pessoas, soPresentes: soPresentesEm(cfg, curso) };
+  const entrada = { vagas: bal ? bal.vagas : 0, seguram: bal ? bal.soma(bal.seguram) : 0, ociosas: ociosas, pessoas: pessoas, soPresentes: soPresentesEm(cfg, curso), publica: bal ? bal.pub : 0 };
   return { curso: curso, entrada: entrada, r: Regra.calcular(entrada), porInsc: porInsc, bal: bal };
 }
 
@@ -2589,6 +2674,7 @@ function abrirChamada() {
   const painel = $('chamada');
   if (!cham.pecas) {
     const P = cham.pecas = {
+      modos: el('div', { class: 'ch-cursos', role: 'group', 'aria-label': 'Qual chamada' }),
       cursos: el('div', { class: 'ch-cursos', role: 'group', 'aria-label': 'Curso' }), gravacao: el('span', { class: 'ch-gravacao', role: 'status' }),
       tentar: el('button', { class: 'botao pequeno', type: 'button', id: 'ch-tentar', text: 'Tentar agora', onclick: tentarAgora }),
       avisos: el('div', { class: 'ch-avisos' }), esq: el('div', {}), dir: el('div', {}),
@@ -2597,7 +2683,7 @@ function abrirChamada() {
     };
     P.busca.addEventListener('input', function () { cham.busca = P.busca.value; desenharChamada(); });
     trocarFilhos(painel,
-      el('div', { class: 'ch-topo' }, el('h2', { text: 'Chamada dos classificáveis' }), P.cursos, P.gravacao, P.tentar,
+      el('div', { class: 'ch-topo' }, (P.titulo = el('h2', { text: 'Chamada dos classificáveis' })), P.modos, P.cursos, P.gravacao, P.tentar,
         el('button', { class: 'botao pequeno', type: 'button', id: 'ch-atualizar', text: 'Atualizar', title: 'Busca agora na planilha o que mudou (a tela também faz isso sozinha, a cada poucos segundos)',
           onclick: function () { estado.semResposta = 0; consultar(true); } }),
         el('button', { class: 'botao pequeno', type: 'button', id: 'ch-fechar', text: 'Fechar', onclick: fecharChamada })),
@@ -2626,7 +2712,17 @@ function desenharChamada() {
   if (!temChamada()) { fecharChamada(); return; }
   const cfg = estado.config, P = cham.pecas;
   const todos = Object.keys(estado.candidatos).map(visao);
-  const cursos = cfg.cursos.map(function (c) { return c.nome; }).filter(function (nome) { return todos.some(function (v) { return v.curso === nome && (v.lista === cfg.classificavel || temRetorno(v)); }); });
+  const naPublica = modoDaChamada(todos) === 'pub';
+  P.titulo.textContent = naPublica ? 'Chamada pública' : 'Chamada dos classificáveis';
+  P.busca.placeholder = naPublica ? 'Buscar nome ou inscrição: presença, reintegrar, ficha' : 'Buscar nome ou inscrição: presença, reintegrar, ficha';
+  P.busca.setAttribute('aria-label', naPublica ? 'Buscar candidato da chamada pública' : 'Buscar classificável');
+  trocarFilhos(P.modos, temPublica() ? [['class', 'Classificáveis'], ['pub', 'Pública']].map(function (m) {
+    return el('button', { class: 'botao pequeno', type: 'button', 'aria-pressed': cham.modo === m[0] ? 'true' : 'false', 'data-modo-chamada': m[0], 'data-foco': 'ch-modo:' + m[0], 'data-livre': '', text: m[1],
+      onclick: function () { if (cham.modo === m[0]) return; cham.modo = m[0]; cham.troca = null; cham.proximo = ''; cham.busca = ''; P.busca.value = ''; desenhar(); } });
+  }) : null);
+  const cursos = cfg.cursos.map(function (c) { return c.nome; }).filter(function (nome) {
+    return todos.some(function (v) { return v.curso === nome && (naPublica ? (aptoPublica(v) || !!(v.pb && v.pb.e)) : (v.lista === cfg.classificavel || temRetorno(v))); });
+  });
   if (cursos.indexOf(cham.curso) < 0) cham.curso = cursos[0] || '';
   trocarFilhos(P.cursos, cursos.map(function (nome) {
     return el('button', { class: 'botao pequeno', type: 'button', 'aria-pressed': cham.curso === nome ? 'true' : 'false', 'data-curso': nome, 'data-foco': 'ch-curso:' + nome, text: nome,
@@ -2639,12 +2735,13 @@ function desenharChamada() {
   if (!cham.curso) {
     trocarFilhos(P.forma); trocarFilhos(P.achados); trocarFilhos(P.abas);
     trocarFilhos(P.avisos);
-    trocarFilhos(P.esq, el('p', { class: 'ch-vazio', text: 'Nenhum curso tem classificáveis na planilha.' }));
+    trocarFilhos(P.esq, el('p', { class: 'ch-vazio', text: naPublica ? 'Nenhum curso tem candidatos para a chamada pública.' : 'Nenhum curso tem classificáveis na planilha.' }));
     trocarFilhos(P.dir);
     return;
   }
+  if (naPublica) { desenharPublica(cfg, todos); travarChamada(); return; }
   const d = dadosDaChamada(cfg, cham.curso, todos);
-  trocarFilhos(P.avisos, avisosDaChamada(d));
+  trocarFilhos(P.avisos, avisoDaTrava(), avisosDaChamada(d));
   trocarFilhos(P.forma, elForma(d));
   trocarFilhos(P.achados, elAchados(d, todos));
   desenharAbas(d);
@@ -2662,6 +2759,7 @@ function desenharChamada() {
   }
   if (novosChamados && proximo === cham.proximo) novosChamados.scrollTop = y2;
   cham.proximo = proximo;
+  travarChamada();
 }
 
 function avisosDaChamada(d) {
@@ -2863,7 +2961,10 @@ function elChamados(d) {
       const ch = v.ch, fixa = Logica.tipoSituacao(v.situacao) === 'fixa', trocada = !!ch.tr;
       const pilha = String(ch.tr || '').split(' | '), desfazTroca = pilha[pilha.length - 1].indexOf('antes: ') === 0;
       let texto, acoes;
-      if (ch.e === 'P' && !fixa) {
+      if (daPublica(v)) {
+        texto = 'Com vaga pela chamada pública' + (v.pb.f ? ' · ficha ' + v.pb.f : '');
+        acoes = [el('button', { class: 'botao pequeno', type: 'button', 'data-ficha': v.insc, 'data-foco': 'ch-ficha:' + v.insc, text: 'Ficha', onclick: function () { fichaPelaChamada(v.insc); } })];
+      } else if (ch.e === 'P' && !fixa) {
         texto = 'Presente: ' + Regra.textoDaVaga(v.cota, ch.o) + ', pela ' + Regra.nomeDaLista(ch.l || Regra.GERAL);
         acoes = [el('button', { class: 'botao pequeno', type: 'button', 'data-ficha': v.insc, 'data-foco': 'ch-ficha:' + v.insc, text: 'Ficha', onclick: function () { fichaPelaChamada(v.insc); } }),
           el('button', { class: 'botao pequeno', type: 'button', 'data-trocar': v.insc, 'data-foco': 'ch-trocar:' + v.insc, disabled: ocupada, text: 'Trocar vaga…',
@@ -2943,6 +3044,7 @@ function avisosParaPublicar(dados) {
 }
 
 function folhaParaPublicar(cfg) {
+  if (publicarAPublica()) return folhaDaPublica(cfg);
   const dados = dadosParaPublicar(cfg);
   const origens = Regra.ORIGENS.filter(function (o) { return o !== Regra.SEM || dados.some(function (d) { return d.r.quadro[o].ofertadas; }); });
   const th = function (texto, extra) { return el('th', { style: CELULA + 'background:#e6e6e6;font-weight:bold;text-align:center;' + (extra || ''), text: texto }); };
@@ -2993,6 +3095,7 @@ function opcoesParaPublicar(cfg) {
   impPecas.botao.textContent = 'Imprimir ou salvar em PDF';
   return [el('p', { text: 'O quadro de vagas e as listas dos classificáveis, para o documento que será publicado. Os números são os deste momento: confira "Tudo salvo" e use "Atualizar agora" antes de copiar.' }),
     (impPecas.avisosPub = el('div', { class: 'pub-avisos' })),
+    elQualPublicar(),
     el('div', { class: 'imp-linha' }, el('label', { class: 'imp-chave' }, chave, 'Mostrar as modalidades sem candidatos')),
     el('div', { class: 'imp-linha' },
       el('button', { class: 'botao', type: 'button', id: 'pub-copiar-quadro', text: 'Copiar o quadro', onclick: function () { copiarDaFolha('pub-quadro', 'Quadro de vagas'); } }),
@@ -3015,7 +3118,7 @@ function pedirDia(op) { op.acao = 'dia'; pedirChamada(op); }
 function elForma(d) {
   if (!temDia()) return null;
   const cfg = estado.config, ligada = soPresentesEm(cfg, d.curso);
-  const aChamar = d.entrada.pessoas.filter(function (p) { return (p.e === '' || p.e === 'R') && !p.fixa; });
+  const aChamar = d.aChamar || d.entrada.pessoas.filter(function (p) { return (p.e === '' || p.e === 'R') && !p.fixa; });
   const com = aChamar.filter(function (p) { return p.presenca; }).length, sem = aChamar.length - com;
   const ocupada = chamadaOcupada();
   const botao = el('button', { class: 'botao pequeno', type: 'button', id: 'ch-chave', 'aria-pressed': ligada ? 'true' : 'false', 'data-foco': 'ch-chave', disabled: ocupada,
@@ -3071,10 +3174,10 @@ function elAchados(d, todos) {
       onclick: function () { if (chamadaOcupada()) return; pedirChamada({ op: 'reintegrar', insc: v.insc, otimista: true }); limpar(); desenhar(); } }));
     if (ch.e === 'P') {
       acoes.push(el('button', { class: 'botao pequeno', type: 'button', 'data-ficha-busca': v.insc, text: 'Ficha', onclick: function () { fichaPelaChamada(v.insc); } }));
-      if (doCurso && !fixa) acoes.push(el('button', { class: 'botao pequeno', type: 'button', disabled: ocupada, text: 'Trocar vaga…',
+      if (doCurso && !fixa && !daPublica(v)) acoes.push(el('button', { class: 'botao pequeno', type: 'button', disabled: ocupada, text: 'Trocar vaga…',
         onclick: function () { cham.troca = { insc: v.insc, destino: '', obs: '' }; limpar(); desenhar(); } }));
     }
-    if (!doCurso) acoes.push(el('button', { class: 'botao pequeno', type: 'button', text: 'Ir para ' + v.curso, onclick: function () { cham.curso = v.curso; cham.troca = null; cham.proximo = ''; desenhar(); } }));
+    if (!doCurso) acoes.push(el('button', { class: 'botao pequeno', type: 'button', 'data-livre': '', text: 'Ir para ' + v.curso, onclick: function () { cham.curso = v.curso; cham.troca = null; cham.proximo = ''; desenhar(); } }));
     return el('li', { 'data-insc': v.insc },
       el('span', {}, el('span', { class: 'ch-n', text: v.nome }),
         el('span', { class: 'ch-m', text: ['inscrição ' + v.insc, doCurso ? '' : v.curso, v.outras, situacao, v.pr ? 'presença às ' + soHora(v.pr.em) + (v.pr.por ? ' (por ' + v.pr.por + ')' : '') : ''].filter(function (x) { return x; }).join(' · ') })),
@@ -3116,7 +3219,7 @@ function botaoPresenca(v, como) {
 
 /* ---------- aprovados que não compareceram no prazo e aparecem na chamada (ação excepcional) */
 function aprovadoAusente(v) { return v.lista === estado.config.aprovado && Logica.classeDaSituacao(v.situacao) === 'sit-ausente'; }
-function aprovadoDeVolta(v) { return v.lista === estado.config.aprovado && daChamada(v) && Logica.tipoSituacao(v.situacao) !== 'fixa'; }
+function aprovadoDeVolta(v) { return v.lista === estado.config.aprovado && daChamada(v) && !daPublica(v) && Logica.tipoSituacao(v.situacao) !== 'fixa'; }
 function temRetorno(v) { return temDia() && (aprovadoAusente(v) || aprovadoDeVolta(v)); }
 function elVoltaNaFicha(v) {
   return el('p', { class: 'alerta vaga', id: 'ficha-vaga' }, 'Chamada dos classificáveis. ',
@@ -3188,7 +3291,8 @@ function desenharAbas(d) {
   if (!mostra) return;
   const nomeDe = function (insc) { const c = estado.candidatos[insc]; return c ? c.nome : ''; };
   const cursoDe = function (insc) { const c = estado.candidatos[insc]; return c ? c.curso : ''; };
-  let linhas = (hist.linhas || []).filter(function (l) { return l.insc ? cursoDe(l.insc) === d.curso : l.det.indexOf(' em ' + d.curso) >= 0; });
+  let linhas = (hist.linhas || []).filter(function (l) { return l.insc ? cursoDe(l.insc) === d.curso : (l.det.indexOf(' em ' + d.curso) >= 0 || l.det.indexOf('Chamada liberada') === 0); });
+  if (cham.modo === 'pub') linhas = soDaPublica(linhas);
   const total = linhas.length;
   if (hist.recentes && !hist.imprimindo) linhas = linhas.slice().reverse();
   const chave = el('input', { type: 'checkbox', id: 'ch-hist-recentes', checked: hist.recentes });
@@ -3200,12 +3304,12 @@ function desenharAbas(d) {
       el('button', { class: 'botao pequeno', type: 'button', id: 'ch-hist-imprimir', disabled: !total, text: 'Imprimir (em ordem de hora)', onclick: imprimirHistorico }),
       el('span', { class: 'ch-m', text: hist.erro ? hist.erro : (hist.linhas ? total + (total === 1 ? ' registro' : ' registros') + ' · lido às ' + hist.em.slice(-5) + ' (não atualiza sozinho)' : '') })),
     el('div', { class: 'ch-hist-folha' },
-      el('div', { class: 'lp-cab' }, el('strong', { text: 'Histórico da chamada dos classificáveis: ' + d.curso }), el('span', { text: doProcesso(estado.config) + ' · emitido em ' + (hist.em || hoje()) })),
+      el('div', { class: 'lp-cab' }, el('strong', { text: (cham.modo === 'pub' ? 'Histórico da chamada pública: ' : 'Histórico da chamada dos classificáveis: ') + d.curso }), el('span', { text: doProcesso(estado.config) + ' · emitido em ' + (hist.em || hoje()) })),
       total ? el('table', { class: 'ch-hist', id: 'ch-hist' },
         el('thead', {}, el('tr', {}, ['Data e hora', 'Quem', 'Inscrição', 'Nome', 'Ação', 'Detalhe'].map(function (t) { return el('th', { scope: 'col', text: t }); }))),
         el('tbody', {}, linhas.map(function (l) {
           return el('tr', { 'data-acao': l.acao }, el('td', { text: l.em }), el('td', { text: l.quem }), el('td', { text: l.insc }), el('td', { text: nomeDe(l.insc) }), el('td', { text: l.acao }), el('td', { text: l.det }));
-        }))) : el('p', { class: 'ch-vazio', text: hist.carregando ? 'Buscando o histórico…' : (hist.erro ? '' : 'Nada registrado ainda para os classificáveis de ' + d.curso + '.') })));
+        }))) : el('p', { class: 'ch-vazio', text: hist.carregando ? 'Buscando o histórico…' : (hist.erro ? '' : (cham.modo === 'pub' ? 'Nada registrado ainda na chamada pública de ' : 'Nada registrado ainda para os classificáveis de ') + d.curso + '.') })));
 }
 function imprimirHistorico() {
   hist.imprimindo = true;
@@ -3262,7 +3366,7 @@ function desenharBarraDoBalcao() {
   trocarFilhos(barra,
     el('span', { class: 'bb-texto' }, el('b', { text: 'Balcão: ' }), fila.length ? (fila.length === 1 ? '1 pessoa na fila' : fila.length + ' pessoas na fila') : 'ninguém na fila',
       meus.length ? [' · com você: ', meus.map(function (v) {
-        return el('button', { class: 'bb-meu', type: 'button', 'data-meu': v.insc, text: v.nome.split(' ').slice(0, 2).join(' '), title: 'Abrir a ficha', onclick: function () { abrir(v.insc); } });
+        return el('button', { class: 'bb-meu', type: 'button', 'data-meu': v.insc, text: (daPublica(v) && v.pb.f ? 'ficha ' + v.pb.f + ' · ' : '') + v.nome.split(' ').slice(0, 2).join(' '), title: 'Abrir a ficha', onclick: function () { abrir(v.insc); } });
       })] : null),
     el('button', { class: 'botao principal pequeno', type: 'button', id: 'balcao-proximo', 'data-foco': 'balcao-proximo', disabled: ocupado,
       text: ocupado ? 'Aguarde…' : (meus.length ? (fila.length ? 'Encerrar e atender o próximo' : 'Encerrar o atendimento') : 'Atender o próximo'),
@@ -3361,7 +3465,7 @@ function desenharBalcao() {
       el('section', { class: 'ch-bloco', id: 'bl-proximos' }, el('h3', {}, 'Próximos', el('small', { text: fila.length ? fila.length + ' na fila' : '' })),
         fila.length ? el('ol', { class: 'bl-lista' }, fila.map(function (v, i) {
           return el('li', { 'data-insc': v.insc }, el('span', { class: 'bl-n', text: String(i + 1) }),
-            el('span', {}, el('span', { class: 'ch-n', text: v.nome }),
+            el('span', {}, el('span', { class: 'ch-n' }, fichaNoNome(v), v.nome),
               el('span', { class: 'ch-m', text: vaga(v) + ' · ' + (v.bc && v.bc.e === 'D' ? 'devolvido à fila às ' + soHora(v.bc.em) : 'confirmado às ' + soHora(v.ch.em)) }),
               el('span', { class: 'bl-docs', text: 'Cobrar: ' + (docsACobrar(v) || 'nada pendente') })));
         })) : el('p', { class: 'ch-vazio', text: 'Ninguém esperando.' })),
@@ -3369,14 +3473,433 @@ function desenharBalcao() {
         el('section', { class: 'ch-bloco', id: 'bl-atendendo' }, el('h3', {}, 'Em atendimento', el('small', { text: atendendo.length ? String(atendendo.length) : '' })),
           atendendo.length ? el('ul', { class: 'bl-lista' }, atendendo.map(function (v) {
             return el('li', { 'data-insc': v.insc }, el('span', { class: 'bl-n', text: '' }),
-              el('span', {}, el('span', { class: 'ch-n', text: v.nome }), el('span', { class: 'ch-m', text: 'com ' + v.bc.por + ', desde ' + soHora(v.bc.em) + ' · ' + vaga(v) })));
+              el('span', {}, el('span', { class: 'ch-n' }, fichaNoNome(v), v.nome), el('span', { class: 'ch-m', text: 'com ' + v.bc.por + ', desde ' + soHora(v.bc.em) + ' · ' + vaga(v) })));
           })) : el('p', { class: 'ch-vazio', text: 'Ninguém em atendimento.' })),
         el('section', { class: 'ch-bloco', id: 'bl-atendidos' }, el('h3', {}, 'Atendidos', el('small', { text: String(atendidos.length) })),
           atendidos.length ? el('ul', { class: 'bl-lista' }, atendidos.slice(0, 3).map(function (v) {
             return el('li', { 'data-insc': v.insc }, el('span', { class: 'bl-n', text: '' }),
-              el('span', {}, el('span', { class: 'ch-n', text: v.nome }), el('span', { class: 'ch-m', text: 'por ' + v.bc.por + ', às ' + soHora(v.bc.em) + (v.situacao ? ' · ' + v.situacao : '') })));
+              el('span', {}, el('span', { class: 'ch-n' }, fichaNoNome(v), v.nome), el('span', { class: 'ch-m', text: 'por ' + v.bc.por + ', às ' + soHora(v.bc.em) + (v.situacao ? ' · ' + v.situacao : '') })));
           })) : el('p', { class: 'ch-vazio', text: 'Ninguém atendido ainda.' }),
           atendidos.length > 3 ? el('p', { class: 'ch-vazio', text: 'e mais ' + (atendidos.length - 3) + ' antes.' }) : null))));
+}
+
+/* ====================================================================== */
+/* 13. Chamada pública (pede a planilha na versão 13)                      */
+/*     Uma lista única por curso, na ordem da classificação geral do       */
+/*     resultado, sem separação por reserva. Entram os aprovados que não   */
+/*     compareceram ou foram indeferidos e os classificáveis sem vaga.     */
+/*     Quem ocupa a vaga fica com a ampla (documentos de ampla), e a vaga  */
+/*     conta só no total do curso. "Ausente" e "Reintegrar" aparecem na    */
+/*     hora; o "Presente" espera a planilha, que devolve o número da ficha.*/
+/* ====================================================================== */
+const ACAO_PUBLICA = 'Chamada pública';
+const INICIO_ZERAGEM_PUBLICA = 'Chamada pública zerada em ';
+
+function pedirPublica(op) { op.acao = 'publica'; pedirChamada(op); }
+function ordemGeral(v) { return Number(v.g) || 99999; }
+
+/** Quem pode ser chamado na chamada pública: quem não tem vaga. A planilha confere o mesmo. */
+function aptoPublica(v) {
+  const cfg = estado.config, tipo = Logica.tipoSituacao(v.situacao);
+  if (daPublica(v)) return false;
+  if (v.lista === cfg.aprovado) return tipo === 'fixa' && !daChamada(v);       // não compareceu ou indeferido
+  if (v.lista !== cfg.classificavel) return false;
+  if (daChamada(v)) return tipo === 'fixa';                                     // teve vaga na chamada dos classificáveis e foi indeferido
+  return tipo === '' || tipo === 'fixa';                                        // ausente, não chamado, ou com situação posta à mão
+}
+
+/** De onde a pessoa vem, para quem conduz a chamada (não é publicado). */
+function origemNaPublica(v) {
+  const cfg = estado.config, entrou = daPublica(v), pb = v.pb || {};
+  if (v.lista === cfg.aprovado) {
+    const cota = entrou ? pb.c0 : v.cota, sit = entrou ? pb.s0 : v.situacao, motivo = entrou ? pb.m0 : v.motivo;
+    return 'aprovado em ' + Regra.nomeDaVaga(cota || '') + (sit ? ', ' + String(sit).toLowerCase() : '') + (motivo ? ' (' + motivo + ')' : '');
+  }
+  const ch = (entrou ? pb.ch0 : v.ch) || {};
+  if (ch.e === 'A') return 'classificável, ausente na chamada de ' + String(ch.em || '').slice(0, 5);
+  if (ch.e === 'R') return 'classificável, reintegrado na chamada de ' + String(ch.em || '').slice(0, 5);
+  if (ch.e === 'P') return 'classificável, teve vaga e foi indeferido';
+  return 'classificável, não chamado';
+}
+
+/** O número da ficha, em destaque. */
+function seloFicha(numero, classe) {
+  return el('span', { class: 'selo-ficha' + (classe ? ' ' + classe : ''), 'data-ficha-numero': String(numero) }, 'Ficha ', el('b', { text: String(numero) }));
+}
+/** Para pôr antes do nome, nas listas: o selo da ficha de quem tem vaga pela chamada pública. */
+function fichaNoNome(v) { return daPublica(v) && v.pb.f ? [seloFicha(v.pb.f, 'pequeno'), ' '] : null; }
+/** Fichas canceladas do curso (o papel já tinha sido entregue quando o presente foi desfeito), contando os pedidos ainda a caminho. */
+function fichasCanceladas(curso) {
+  const info = estado.config.cursos.filter(function (c) { return c.nome === curso; })[0] || {};
+  const numeros = (Array.isArray(info.canceladas) ? info.canceladas : []).slice();
+  opsPendentes().forEach(function (o) { if (o.acao === 'publica' && o.op === 'desfazer' && o.entregue && o.curso === curso && o.ficha && numeros.indexOf(o.ficha) < 0) numeros.push(o.ficha); });
+  return numeros.sort(function (a, b) { return a - b; });
+}
+/** A ficha que a planilha deve dar ao próximo presente do curso: a menor que não está com ninguém nem foi cancelada (a mesma conta da planilha). */
+function fichaPrevista(d) {
+  const usadas = {};
+  d.itens.forEach(function (x) { if (x.v.pb && x.v.pb.e === 'P' && Number(x.v.pb.f) > 0) usadas[Number(x.v.pb.f)] = true; });
+  fichasCanceladas(d.curso).forEach(function (n) { usadas[n] = true; });
+  let n = 1;
+  while (usadas[n]) n++;
+  return n;
+}
+/** Pergunta com botões próprios (o navegador só oferece "OK" e "Cancelar"). opcoes: [{ texto, classe, valor }]; chama "depois(valor)". */
+function perguntar(titulo, texto, opcoes, depois) {
+  const antigo = document.getElementById('pergunta');
+  if (antigo) antigo.parentNode.removeChild(antigo);
+  const fechar = function (valor) { document.removeEventListener('keydown', tecla, true); if (fundo.parentNode) fundo.parentNode.removeChild(fundo); if (valor !== undefined) depois(valor); };
+  const tecla = function (e) { if (e.key === 'Escape') { e.preventDefault(); fechar(); } };
+  const caixa = el('div', { class: 'pergunta', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pergunta-titulo' },
+    el('h3', { id: 'pergunta-titulo', text: titulo }), el('p', { text: texto }),
+    el('div', { class: 'pergunta-botoes' }, opcoes.map(function (o, k) {
+      return el('button', { class: 'botao ' + (o.classe || ''), type: 'button', 'data-resposta': String(k), text: o.texto, onclick: function () { fechar(o.valor); } });
+    })));
+  const fundo = el('div', { class: 'pergunta-fundo', id: 'pergunta', onclick: function (e) { if (e.target === fundo) fechar(); } }, caixa);
+  document.body.appendChild(fundo);
+  document.addEventListener('keydown', tecla, true);
+  const ultimo = caixa.querySelector('.pergunta-botoes button:last-child');
+  if (ultimo) ultimo.focus();
+}
+
+/** Enquanto houver classificável que nunca foi chamado, a tela abre na chamada dos classificáveis; depois, na pública. */
+function modoPadraoDaChamada(todos) {
+  const cfg = estado.config;
+  if (!temPublica()) return 'class';
+  return todos.some(function (v) { return v.lista === cfg.classificavel && Logica.tipoSituacao(v.situacao) === '' && !(v.ch && v.ch.e) && !(v.pb && v.pb.e); }) ? 'class' : 'pub';
+}
+function modoDaChamada(todos) {
+  if (!temPublica()) cham.modo = 'class';
+  else if (!cham.modo) cham.modo = modoPadraoDaChamada(todos);
+  return cham.modo;
+}
+
+/**
+ * Tudo o que a chamada pública de um curso precisa.
+ *   itens    a lista única, na ordem: [{ v, ordem, como }]; como = 'livre' | 'vaga' | 'ausente' | 'indeferido' | 'sem_presenca'
+ *   livres   vagas livres do curso agora; pub: ocupadas na chamada pública
+ *   oferta   limite posto na aba Config ("Vagas na chamada pública"); null = todas as livres
+ *   restam   quantas ainda podem ser dadas; fora: livres que ficam fora da chamada, pelo limite
+ *   proximo  o próximo nome a chamar (null se não há vaga ou não há nome)
+ */
+function dadosDaPublica(cfg, curso, todos) {
+  const bal = dadosDoBalanco(cfg).filter(function (d) { return d.curso === curso; })[0] || null;
+  const info = cfg.cursos.filter(function (c) { return c.nome === curso; })[0] || {};
+  const soPresentes = soPresentesEm(cfg, curso);
+  const gente = todos.filter(function (v) { return v.curso === curso && (aptoPublica(v) || !!(v.pb && v.pb.e)); })
+    .sort(function (a, b) { return (ordemGeral(a) - ordemGeral(b)) || a.nome.localeCompare(b.nome, 'pt-BR'); });
+  const itens = gente.map(function (v, i) {
+    const e = v.pb ? v.pb.e : '';
+    let como = 'livre';
+    if (e === 'P') como = Logica.tipoSituacao(v.situacao) === 'fixa' ? 'indeferido' : 'vaga';
+    else if (e === 'A') como = 'ausente';
+    else if (soPresentes && !v.pr) como = 'sem_presenca';
+    return { v: v, ordem: i + 1, como: como };
+  });
+  const livres = bal ? bal.aOfertar : 0, ocupadas = bal ? bal.pub : 0;
+  const oferta = typeof info.oferta === 'number' && info.oferta >= 0 ? info.oferta : null;
+  const restam = oferta === null ? livres : Math.max(0, Math.min(livres, oferta - ocupadas));
+  return { curso: curso, itens: itens, livres: livres, pub: ocupadas, oferta: oferta, restam: restam, fora: livres - restam,
+    proximo: restam > 0 ? (itens.filter(function (x) { return x.como === 'livre'; })[0] || null) : null, soPresentes: soPresentes, bal: bal };
+}
+
+function avisoDaTrava() {
+  return chamadaLiberada() ? null : el('p', { class: 'ch-trava', id: 'ch-trava' }, el('b', { text: 'Chamada não liberada: esta tela está só para leitura. ' }),
+    'Para liberar, na planilha, aba Config, mude "Chamada liberada" para Sim; depois, aqui, use "Atualizar".');
+}
+/** Com a trava, os botões das chamadas ficam desligados; continuam valendo os que só mostram (ficha, trocar de curso ou de chamada). */
+function travarChamada() {
+  if (chamadaLiberada() || !cham.pecas) return;
+  const P = cham.pecas;
+  [P.esq, P.dir, P.achados, P.forma].forEach(function (bloco) {
+    Array.prototype.forEach.call(bloco.querySelectorAll('button'), function (x) {
+      if (!x.hasAttribute('data-ficha') && !x.hasAttribute('data-ficha-busca') && !x.hasAttribute('data-livre')) x.disabled = true;
+    });
+  });
+}
+
+function desenharPublica(cfg, todos) {
+  const P = cham.pecas;
+  const d = dadosDaPublica(cfg, cham.curso, todos);
+  const avisos = [avisoDaTrava()];
+  const semGeral = d.itens.filter(function (x) { return !Number(x.v.g); }).length;
+  if (semGeral) avisos.push(el('p', {}, el('b', { text: (semGeral === 1 ? '1 pessoa está' : semGeral + ' pessoas estão') + ' sem a classificação geral e ' + (semGeral === 1 ? 'ficou' : 'ficaram') + ' no fim da lista. ' }),
+    'Na planilha, use o menu Pré-matrícula > 1. Montar ou conferir a base.'));
+  const aguardando = d.bal ? d.bal.soma(d.bal.aguardando) : 0;
+  if (aguardando) avisos.push(el('p', {}, el('b', { text: aguardando === 1 ? '1 aprovado ainda está em "Aguardando". ' : aguardando + ' aprovados ainda estão em "Aguardando". ' }),
+    'As vagas deles contam como livres, e eles não entram na lista da chamada pública.'));
+  trocarFilhos(P.avisos, avisos);
+  trocarFilhos(P.forma, elForma({ curso: d.curso, aChamar: d.itens.filter(function (x) { return x.como === 'livre' || x.como === 'sem_presenca'; }).map(function (x) { return { presenca: !!x.v.pr }; }) }));
+  trocarFilhos(P.achados, elPubAchados(d, todos));
+  desenharAbas(d);
+  const nomes = P.esq.querySelector('.ch-nomes'), chamados = P.dir.querySelector('.ch-chamados');
+  const y1 = nomes ? nomes.scrollTop : 0, y2 = chamados ? chamados.scrollTop : 0;
+  trocarFilhos(P.esq, elPubVaga(d), elPubLista(d));
+  trocarFilhos(P.dir, elPubQuadro(d), elPubChamados(d));
+  const novaLista = P.esq.querySelector('.ch-nomes'), novosChamados = P.dir.querySelector('.ch-chamados');
+  const proximo = d.proximo ? 'pb:' + d.proximo.v.insc : '';
+  if (novaLista) {
+    const li = novaLista.querySelector('li.proximo');
+    if (li && proximo !== cham.proximo) novaLista.scrollTop = Math.max(0, li.offsetTop - 2 * li.offsetHeight);
+    else novaLista.scrollTop = y1;
+  }
+  if (novosChamados && proximo === cham.proximo) novosChamados.scrollTop = y2;
+  cham.proximo = proximo;
+}
+
+/** A vaga em chamada e o próximo nome, com "Presente" e "Ausente"; em cima, a ficha a entregar a quem acabou de ser confirmado. */
+function elPubVaga(d) {
+  const ult = cham.ultima && cham.ultima.curso === d.curso ? d.itens.filter(function (x) { return x.v.insc === cham.ultima.insc && x.como === 'vaga'; })[0] : null;
+  const aCaminho = !!ult && chamadaPendente(ult.v.insc);
+  const entregue = ult && ult.v.pb.f ? el('p', { class: 'ch-entregue' + (aCaminho ? ' a-caminho' : ''), id: 'pb-entregue', 'data-ficha-numero': String(ult.v.pb.f) }, 'Entregue a ', el('b', { text: 'ficha ' + ult.v.pb.f }), ' a ' + ult.v.nome + '.',
+    aCaminho ? el('small', { id: 'pb-confirmando', text: ' Gravando na planilha…' }) : null) : null;
+  const rotulo = 'Chamada pública de ' + d.curso;
+  const x = d.proximo;
+  if (!x) {
+    let texto, extra = null;
+    if (d.restam > 0) {
+      texto = 'Não há mais nomes para chamar.';
+      extra = el('p', { text: d.restam === 1 ? 'Sobra 1 vaga.' : 'Sobram ' + d.restam + ' vagas.' });
+    } else if (!d.pub && !d.livres) {
+      texto = 'Não há vagas livres neste curso.';
+    } else {
+      texto = d.fora ? 'As vagas em oferta foram preenchidas.' : (d.pub ? 'Todas as vagas foram preenchidas.' : 'Não há vagas em oferta neste curso.');
+      if (d.fora) extra = el('p', { text: (d.fora === 1 ? 'Fica 1 vaga livre' : 'Ficam ' + d.fora + ' vagas livres') + ' fora da chamada, pelo limite posto na aba Config ("Vagas na chamada pública").' });
+    }
+    return el('section', { class: 'ch-bloco' }, entregue,
+      el('div', { class: 'ch-vaga fim' }, el('div', { class: 'ch-rotulo', text: rotulo }), el('p', { class: 'ch-grande', id: 'pb-fim', text: texto }), extra));
+  }
+  const v = x.v, travado = chamadaOcupada();
+  // depois de um clique no cartão, o seguinte só vale passado um instante: um clique duplo não pode cair no próximo nome
+  const agir = function (fazer) { return function () { if (Date.now() < cham.trancadoAte || chamadaOcupada()) return; cham.trancadoAte = Date.now() + 450; fazer(); }; };
+  const meta = ['Inscrição ' + v.insc, v.nt !== undefined && v.nt !== '' ? 'pontuação ' + notaEmTexto(v.nt, casasDasNotas([v])) : '', Number(v.g) ? 'classificação geral ' + v.g + 'º' : '', origemNaPublica(v),
+    v.pb && v.pb.e === 'R' ? 'reintegrado às ' + soHora(v.pb.em) : '', v.pr ? 'presença registrada às ' + soHora(v.pr.em) : ''].filter(function (t) { return t; });
+  return el('section', { class: 'ch-bloco' }, entregue,
+    el('div', { class: 'ch-vaga' }, el('div', { class: 'ch-rotulo', text: rotulo + ' · ' + (d.restam === 1 ? 'resta 1 vaga' : 'restam ' + d.restam + ' vagas') }),
+      el('p', { class: 'ch-grande', id: 'ch-vaga-titulo', text: 'Vaga de ampla concorrência' }),
+      el('p', { id: 'ch-vaga-lista', text: 'Lista única, na ordem da classificação geral, sem separação por reserva. Quem ocupar entrega os documentos de ampla.' })),
+    el('div', { class: 'ch-cartao', 'data-insc': v.insc },
+      el('div', { class: 'ch-pos' }, x.ordem + 'º', el('small', { text: 'na ordem' })),
+      el('div', {}, el('div', { class: 'ch-nome', id: 'ch-proximo', text: v.nome }), el('div', { class: 'ch-meta', text: meta.join(' · ') })),
+      el('div', { class: 'acoes' },
+        el('button', { class: 'botao principal', type: 'button', id: 'ch-presente', 'data-foco': 'ch-presente', disabled: travado, text: 'Presente',
+          onclick: agir(function () {
+            // aparece na hora, com o número que a planilha deve dar; se ela der outro (dois aparelhos ao mesmo tempo), a tela avisa
+            const prevista = fichaPrevista(d);
+            cham.ultima = { insc: v.insc, curso: d.curso };
+            pedirPublica({ op: 'presente', insc: v.insc, ordem: x.ordem, ficha: prevista, otimista: true, depois: function (r) {
+              if (r.ok && Number(r.ficha) > 0 && Number(r.ficha) !== prevista) avisar('Atenção: a ficha de ' + v.nome + ' é a ' + r.ficha + ', e não a ' + prevista + '. Outro aparelho deu uma ficha ao mesmo tempo.');
+            } });
+          }) }),
+        el('button', { class: 'botao', type: 'button', id: 'ch-ausente', 'data-foco': 'ch-ausente', disabled: travado, text: 'Ausente',
+          onclick: agir(function () { pedirPublica({ op: 'ausente', insc: v.insc, ordem: x.ordem, otimista: true }); }) }))));
+}
+
+function botaoReintegrarPublica(v) {
+  return el('button', { class: 'botao pequeno', type: 'button', 'data-reintegrar': v.insc, 'data-foco': 'pb-reintegrar:' + v.insc, disabled: chamadaOcupada(), text: 'Reintegrar',
+    title: 'Chegou depois: volta à lista e pode ser chamado enquanto houver vaga',
+    onclick: function () { if (!chamadaOcupada()) pedirPublica({ op: 'reintegrar', insc: v.insc, otimista: true }); } });
+}
+function motivoNaPublica(x) {
+  const v = x.v, pb = v.pb || {};
+  if (x.como === 'vaga') return 'com vaga' + (pb.f ? ' · ficha ' + pb.f : '') + (pb.em ? ' · ' + soHora(pb.em) : '');
+  if (x.como === 'ausente') return 'ausente' + (pb.em ? ' · ' + soHora(pb.em) : '');
+  if (x.como === 'indeferido') return 'teve vaga; depois, ' + (v.situacao || 'indeferida').toLowerCase() + (v.motivo ? ' (' + v.motivo + ')' : '') + ' · vaga liberada';
+  if (x.como === 'sem_presenca') return 'sem presença registrada';
+  return [pb.e === 'R' ? 'reintegrado às ' + soHora(pb.em) : '', v.pr ? 'presença às ' + soHora(v.pr.em) : ''].filter(function (t) { return t; }).join(' · ');
+}
+
+/** A lista única, inteira e na ordem: o próximo em destaque; em cinza, quem não pode ser chamado, com o motivo. */
+function elPubLista(d) {
+  const cinzas = d.itens.filter(function (x) { return x.como !== 'livre'; }).length;
+  return el('section', { class: 'ch-bloco' },
+    el('h3', {}, 'Lista única da chamada pública', el('small', { text: d.itens.length + (d.itens.length === 1 ? ' nome' : ' nomes') + (cinzas ? ', ' + cinzas + ' em cinza' : '') })),
+    d.itens.length ? el('ol', { class: 'ch-nomes', id: 'ch-lista' }, d.itens.map(function (x) {
+      const motivo = motivoNaPublica(x), ehProximo = !!d.proximo && d.proximo.v.insc === x.v.insc;
+      return el('li', { class: ehProximo ? 'proximo' : (x.como === 'livre' ? null : 'cinza'), 'data-insc': x.v.insc, 'data-como': x.como },
+        el('span', { class: 'ch-p', text: x.ordem + 'º' }),
+        el('span', {}, el('span', { class: 'ch-n', text: x.v.nome }), motivo ? el('span', { class: 'ch-m', text: motivo }) : null),
+        x.como === 'ausente' ? botaoReintegrarPublica(x.v) : botaoPresenca(x.v, x.como));
+    })) : el('p', { class: 'ch-vazio', text: 'Ninguém nesta lista.' }));
+}
+
+/** Vagas do curso na chamada pública: não há cota, só o total. */
+function elPubQuadro(d) {
+  const linha = function (rotulo, n, id, classe) {
+    return el('tr', { class: classe || null }, el('th', { scope: 'row', text: rotulo }), el('td', { id: id, class: n ? '' : 'zero', text: String(n) }));
+  };
+  const antes = d.livres + d.pub, vagas = d.bal ? d.bal.vagas : 0;
+  return el('section', { class: 'ch-bloco' },
+    el('h3', {}, 'Vagas de ' + d.curso, el('small', { text: 'sem separação por reserva' })),
+    el('table', { class: 'ch-quadro pb-quadro', id: 'pb-quadro-vagas' }, el('tbody', {},
+      linha('Livres antes da chamada pública', antes, 'pb-antes'),
+      d.oferta !== null ? linha('Em oferta (limite da aba Config)', Math.min(d.oferta, antes), 'pb-oferta') : null,
+      linha('Ocupadas na chamada pública', d.pub, 'pb-ocupadas'),
+      linha('Restam', d.restam, 'pb-restam', 'saldo'),
+      d.fora ? linha('Livres que ficam fora da chamada', d.fora, 'pb-fora', 'sem-oferta') : null)),
+    el('p', { class: 'ch-total', id: 'ch-total' }, 'Total do curso: ', el('b', { text: vagas + ' vagas' }), ' · ' + (vagas - antes) + ' ocupadas antes da chamada pública · ' + d.pub + ' na chamada pública · ',
+      el('b', { text: d.livres === 1 ? '1 livre' : d.livres + ' livres' })));
+}
+
+/** Quem já teve o nome chamado na chamada pública, do mais recente para o mais antigo. */
+function elPubChamados(d) {
+  const gente = d.itens.filter(function (x) { return x.v.pb && x.v.pb.e; }).sort(function (a, b) { return (b.v.pb.t - a.v.pb.t) || (a.ordem - b.ordem); });
+  const presentes = gente.filter(function (x) { return x.v.pb.e === 'P'; }).length, ausentes = gente.filter(function (x) { return x.v.pb.e === 'A'; }).length;
+  const ocupada = chamadaOcupada(), canceladas = fichasCanceladas(d.curso);
+  const desfazer = function (v, pergunta) {
+    return el('button', { class: 'botao pequeno', type: 'button', 'data-desfazer': v.insc, 'data-foco': 'pb-desfazer:' + v.insc, disabled: ocupada, text: 'Desfazer',
+      onclick: function () {
+        if (chamadaOcupada()) return;
+        const numero = v.pb && v.pb.e === 'P' ? Number(v.pb.f) || 0 : 0;
+        if (!numero) { if (window.confirm(pergunta)) pedirPublica({ op: 'desfazer', insc: v.insc, otimista: true }); return; }
+        perguntar('Desfazer o presente de ' + v.nome + '?', 'A vaga volta a ficar livre e a pessoa volta ao que era antes (' + origemNaPublica(v) + '). A ficha de papel ' + numero + ' já foi entregue a ela?', [
+          { texto: 'Sim, já foi entregue: cancelar a ficha ' + numero, classe: 'principal', valor: true },
+          { texto: 'Não foi entregue: a ficha ' + numero + ' volta para a mesa', valor: false },
+          { texto: 'Não desfazer' }
+        ], function (entregue) { if (!chamadaOcupada()) pedirPublica({ op: 'desfazer', insc: v.insc, entregue: entregue, ficha: numero, curso: d.curso, otimista: true }); });
+      } });
+  };
+  const ficha = function (v) { return el('button', { class: 'botao pequeno', type: 'button', 'data-ficha': v.insc, 'data-foco': 'pb-ficha:' + v.insc, text: 'Ficha', onclick: function () { fichaPelaChamada(v.insc); } }); };
+  return el('section', { class: 'ch-bloco' },
+    el('h3', {}, el('span', {}, 'Já chamados ', el('small', { text: gente.length ? presentes + (presentes === 1 ? ' presente, ' : ' presentes, ') + ausentes + (ausentes === 1 ? ' ausente' : ' ausentes') : '' }))),
+    gente.length ? el('ul', { class: 'ch-chamados', id: 'ch-chamados' }, gente.map(function (x) {
+      const v = x.v, pb = v.pb;
+      let texto, acoes;
+      if (x.como === 'vaga') {
+        texto = 'Presente: vaga de ampla';
+        acoes = [ficha(v), desfazer(v, 'Desfazer o presente de ' + v.nome + '? A vaga volta a ficar livre e a pessoa volta ao que era antes (' + origemNaPublica(v) + ').')];
+      } else if (x.como === 'indeferido') {
+        texto = 'Presente; depois, ' + (v.situacao || 'indeferida').toLowerCase() + (v.motivo ? ' (' + v.motivo + ')' : '') + ' · vaga liberada' + (pb.f ? ' · a ficha ' + pb.f + ' não é dada a outra pessoa' : '');
+        acoes = [ficha(v)];
+      } else if (pb.e === 'A') {
+        texto = 'Ausente';
+        acoes = [botaoReintegrarPublica(v)];
+      } else {
+        texto = 'Reintegrado (tinha ficado ausente)';
+        acoes = [desfazer(v, 'Desfazer a reintegração de ' + v.nome + '? Volta a ausente.')];
+      }
+      return el('li', { 'data-insc': v.insc, 'data-estado': pb.e + (x.como === 'indeferido' ? 'x' : '') },
+        el('span', { class: 'ch-hora', text: soHora(pb.em) }),
+        el('span', {}, el('span', { class: 'ch-n' }, pb.e === 'P' && pb.f ? [seloFicha(pb.f, 'pequeno' + (x.como === 'indeferido' ? ' cancelada' : '')), ' '] : null, x.ordem + 'º · ' + v.nome),
+          el('span', { class: 'ch-m', text: texto + (pb.por ? ' · por ' + pb.por : '') + (chamadaPendente(v.insc) ? ' · gravando…' : '') })),
+        el('span', { class: 'acoes' }, acoes));
+    })) : el('p', { class: 'ch-vazio', text: 'Ninguém chamado ainda neste curso.' }),
+    canceladas.length ? el('p', { class: 'ch-total', id: 'pb-canceladas' }, (canceladas.length === 1 ? 'Ficha cancelada' : 'Fichas canceladas') + ' (o papel já tinha sido entregue quando o presente foi desfeito): ',
+      canceladas.map(function (n, k) { return [k ? ' ' : null, seloFicha(n, 'pequeno cancelada')]; }), '. No balcão, ' + (canceladas.length === 1 ? 'esse número é pulado.' : 'esses números são pulados.')) : null);
+}
+
+/** Resultado da busca na chamada pública: a pessoa, como está e o que dá para fazer com ela. */
+function elPubAchados(d, todos) {
+  const termo = Logica.semAcento(cham.busca).trim();
+  if (!termo) return null;
+  const P = cham.pecas;
+  const gente = todos.filter(function (v) {
+    return (aptoPublica(v) || !!(v.pb && v.pb.e)) && (Logica.semAcento(v.nome).indexOf(termo) >= 0 || String(v.insc).indexOf(termo) === 0);
+  }).sort(function (a, b) { return ((a.curso === d.curso ? 0 : 1) - (b.curso === d.curso ? 0 : 1)) || a.nome.localeCompare(b.nome, 'pt-BR'); });
+  const limpar = function () { cham.busca = ''; P.busca.value = ''; P.busca.focus(); };
+  const ocupada = chamadaOcupada();
+  const itens = gente.slice(0, 8).map(function (v) {
+    const pb = v.pb || {}, doCurso = v.curso === d.curso;
+    const item = doCurso ? d.itens.filter(function (x) { return x.v.insc === v.insc; })[0] : null;
+    const situacao = item && item.como !== 'livre' ? motivoNaPublica(item) : (pb.e === 'P' ? 'com vaga' : (pb.e === 'A' ? 'ausente às ' + soHora(pb.em) : (pb.e === 'R' ? 'reintegrado às ' + soHora(pb.em) : 'não chamado')));
+    const acoes = [];
+    if (temDia() && pb.e !== 'P') {
+      if (!v.pr) acoes.push(el('button', { class: 'botao principal pequeno', type: 'button', 'data-presenca': v.insc, 'data-foco': 'ch-presenca:' + v.insc, text: 'Registrar presença',
+        onclick: function () { pedirDia({ op: 'presenca', insc: v.insc, valor: true, otimista: true }); limpar(); desenhar(); } }));
+      else acoes.push(el('button', { class: 'botao pequeno', type: 'button', 'data-sem-presenca': v.insc, text: 'Apagar presença',
+        onclick: function () { if (window.confirm('Apagar a presença de ' + v.nome + '?')) { pedirDia({ op: 'presenca', insc: v.insc, valor: false, otimista: true }); desenhar(); } } }));
+    }
+    if (pb.e === 'A') acoes.push(el('button', { class: 'botao pequeno', type: 'button', 'data-reintegrar-busca': v.insc, disabled: ocupada, text: 'Reintegrar',
+      onclick: function () { if (chamadaOcupada()) return; pedirPublica({ op: 'reintegrar', insc: v.insc, otimista: true }); limpar(); desenhar(); } }));
+    if (pb.e === 'P') acoes.push(el('button', { class: 'botao pequeno', type: 'button', 'data-ficha-busca': v.insc, text: 'Ficha', onclick: function () { fichaPelaChamada(v.insc); } }));
+    if (!doCurso) acoes.push(el('button', { class: 'botao pequeno', type: 'button', 'data-livre': '', text: 'Ir para ' + v.curso, onclick: function () { cham.curso = v.curso; cham.proximo = ''; desenhar(); } }));
+    return el('li', { 'data-insc': v.insc },
+      el('span', {}, el('span', { class: 'ch-n', text: (item ? item.ordem + 'º · ' : '') + v.nome }),
+        el('span', { class: 'ch-m', text: ['inscrição ' + v.insc, doCurso ? '' : v.curso, origemNaPublica(v), situacao, v.pr ? 'presença às ' + soHora(v.pr.em) + (v.pr.por ? ' (por ' + v.pr.por + ')' : '') : ''].filter(function (t) { return t; }).join(' · ') })),
+      el('span', { class: 'acoes' }, acoes));
+  });
+  return el('section', { class: 'ch-bloco ch-achados', id: 'ch-achados' },
+    el('h3', {}, 'Busca', el('small', { text: gente.length ? gente.length + (gente.length === 1 ? ' pessoa' : ' pessoas') + (gente.length > 8 ? ' (mostrando 8: digite mais)' : '') : '' })),
+    gente.length ? el('ul', { class: 'ch-chamados' }, itens) : el('p', { class: 'ch-vazio', text: 'Ninguém da chamada pública com esse nome ou inscrição.' }));
+}
+
+/** Na ficha de quem entrou pela chamada pública: a vaga, a ficha numerada e o que a pessoa era antes. */
+function elPublicaNaFicha(v, tipo) {
+  return el('p', { class: 'alerta vaga', id: 'ficha-vaga' }, 'Chamada pública. ',
+    el('span', { text: 'Vaga de ampla, com os documentos de ampla' + (v.pb.f ? ' · ficha ' + v.pb.f : '') + (v.pb.em ? ' · presente em ' + v.pb.em : '') + '. Antes: ' + origemNaPublica(v) + '.' +
+      (tipo === 'fixa' ? ' Com esta situação, a vaga fica liberada para a chamada.' : '') }));
+}
+
+/** No histórico, com a chamada pública aberta: só o que veio a partir da primeira ação dela (depois da última zeragem, se houve). */
+function soDaPublica(linhas) {
+  let corte = 0, inicio = 0;
+  linhas.forEach(function (l) { if (!l.insc && l.acao === ACAO_PUBLICA && l.det.indexOf(INICIO_ZERAGEM_PUBLICA) === 0) corte = Math.max(corte, l.t); });
+  linhas.forEach(function (l) { if (l.insc && l.acao === ACAO_PUBLICA && l.t > corte + 999 && (!inicio || l.t < inicio)) inicio = l.t; });
+  return linhas.filter(function (l) { return l.insc ? (!!inicio && l.t >= inicio) : (l.acao === ACAO_PUBLICA ? l.t >= corte : (!!inicio && l.t >= inicio)); });
+}
+
+/* ---------- para publicar: o quadro e a lista única da chamada pública */
+function publicarAPublica() {
+  if (!temPublica()) return false;
+  if (!pub.qual) pub.qual = modoPadraoDaChamada(Object.keys(estado.candidatos).map(visao));
+  return pub.qual === 'pub';
+}
+function elQualPublicar() {
+  if (!temPublica()) return null;
+  publicarAPublica();
+  return el('div', { class: 'imp-linha imp-secao', id: 'pub-qual', role: 'group', 'aria-label': 'De qual chamada' }, el('span', { text: 'Publicar:' }),
+    [['class', 'Chamada dos classificáveis'], ['pub', 'Chamada pública']].map(function (q) {
+      return el('button', { class: 'botao pequeno', type: 'button', 'aria-pressed': pub.qual === q[0] ? 'true' : 'false', 'data-qual': q[0], text: q[1],
+        onclick: function () { if (pub.qual === q[0]) return; pub.qual = q[0]; montarOpcoes(); desenharImpressao(); } });
+    }));
+}
+function dadosParaPublicarAPublica(cfg) {
+  const todos = Object.keys(estado.candidatos).map(visao);
+  return cfg.cursos.map(function (c) {
+    const d = dadosDaPublica(cfg, c.nome, todos);
+    d.aChamar = d.itens.filter(function (x) { return x.como === 'livre' || x.como === 'sem_presenca'; });
+    return d;
+  });
+}
+function avisosDaPublica(cfg) {
+  const dados = dadosParaPublicarAPublica(cfg), avisos = [];
+  const conta = function (teste) { return dados.reduce(function (s, d) { return s + d.aChamar.filter(function (x) { return teste(x.v); }).length; }, 0); };
+  const semGeral = conta(function (v) { return !Number(v.g); }), semNota = conta(function (v) { return v.nt === undefined || v.nt === ''; });
+  if (semGeral) avisos.push(semGeral + (semGeral === 1 ? ' pessoa está' : ' pessoas estão') + ' sem a classificação geral, e a ordem pode estar errada. Na planilha, use o menu Pré-matrícula > 1. Montar ou conferir a base.');
+  if (semNota) avisos.push(semNota + (semNota === 1 ? ' pessoa está' : ' pessoas estão') + ' sem pontuação. Na planilha, cole o arquivo do resultado na aba Importar e use o menu Pré-matrícula > Importar só a pontuação.');
+  const aguardando = dados.filter(function (d) { return d.bal && d.bal.soma(d.bal.aguardando); });
+  if (aguardando.length) avisos.push('Ainda há aprovados em "Aguardando" (' + aguardando.map(function (d) { return d.curso + ' ' + d.bal.soma(d.bal.aguardando); }).join(', ') +
+    '). As vagas deles contam como livres, e eles não entram na lista. Antes de publicar, use na planilha o menu Pré-matrícula > Encerrar a pré-matrícula dos aprovados.');
+  if (temPendencia()) avisos.push('Há marcações ainda não salvas. Espere a tela dizer "Tudo salvo".');
+  return avisos;
+}
+function folhaDaPublica(cfg) {
+  const dados = dadosParaPublicarAPublica(cfg);
+  const th = function (texto, extra) { return el('th', { style: CELULA + 'background:#e6e6e6;font-weight:bold;text-align:center;' + (extra || ''), text: texto }); };
+  const td = function (texto, extra) { return el('td', { style: CELULA + (extra || ''), text: String(texto) }); };
+  const centro = 'text-align:center;';
+  const quadro = el('table', { id: 'pub-quadro', class: 'pub', style: 'border-collapse:collapse;' },
+    el('thead', {}, el('tr', {}, th('Curso', 'text-align:left;'), th('Vagas'), th('Candidatos na lista'))),
+    el('tbody', {}, dados.map(function (d) { return el('tr', { 'data-curso': d.curso }, td(d.curso), td(d.restam, centro), td(d.aChamar.length, centro)); }),
+      el('tr', { 'data-curso': '' }, td('Total', 'font-weight:bold;'), td(dados.reduce(function (s, d) { return s + d.restam; }, 0), centro + 'font-weight:bold;'),
+        td(dados.reduce(function (s, d) { return s + d.aChamar.length; }, 0), centro + 'font-weight:bold;'))));
+  const listas = el('div', { id: 'pub-listas' }, dados.map(function (d) {
+    if (!d.aChamar.length) return el('div', { class: 'pub-curso', 'data-curso': d.curso }, el('h3', { text: d.curso }), el('p', { text: 'Não há candidatos para a chamada pública neste curso.' }));
+    const casas = casasDasNotas(d.aChamar.map(function (x) { return x.v; }));
+    return el('div', { class: 'pub-curso', 'data-curso': d.curso }, el('h3', { text: d.curso }),
+      el('p', { text: 'Lista única, sem separação por reserva de vagas, em ordem decrescente de pontuação (' + d.aChamar.length + (d.aChamar.length === 1 ? ' candidato' : ' candidatos') + ', ' + d.restam + (d.restam === 1 ? ' vaga' : ' vagas') + ').' }),
+      el('table', { class: 'pub', 'data-lista': 'CP', style: 'border-collapse:collapse;' },
+        el('thead', {}, el('tr', {}, th('Ordem'), th('Inscrição'), th('Nome', 'text-align:left;'), th('Pontuação'), th('Classificação geral no resultado'))),
+        el('tbody', {}, d.aChamar.map(function (x) {
+          return el('tr', {}, td(x.ordem, centro), td(x.v.insc, centro), td(x.v.nome), td(notaEmTexto(x.v.nt, casas), centro), td(Number(x.v.g) ? x.v.g + 'º' : '', centro));
+        }))));
+  }));
+  return [
+    el('div', { class: 'lp-cab' }, el('strong', { text: 'Chamada pública: vagas e listas' }), el('span', { text: doProcesso(cfg) + ' · retrato de ' + hoje() })),
+    el('h3', { class: 'pub-titulo', text: 'Vagas por curso' }), quadro,
+    el('p', { class: 'pub-nota', text: 'Vagas em oferta na chamada pública, sem separação por reserva. Retrato de ' + hoje() + '.' }),
+    listas
+  ];
 }
 
 partida();
